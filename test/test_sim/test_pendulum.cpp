@@ -79,7 +79,7 @@ SpatialInertia spatialInertiaOf(const Link& link)
 std::vector<Body*> buildChain(StellariumSimulation& sim, const std::vector<Link>& links)
 {
     std::vector<Body*> bodies;
-    Body* predecessor = nullptr; // nullptr == attached to the world
+    Body* predecessor = sim.getMultibody()->getBase();
     double predecessor_length = 0.0;
 
     for (size_t i = 0; i < links.size(); ++i)
@@ -123,7 +123,7 @@ std::vector<Body*> buildChainWithBodyFrames(StellariumSimulation& sim,
                                             const std::vector<SpatialTransform>& frames)
 {
     std::vector<Body*> bodies;
-    Body* predecessor = nullptr;
+    Body* predecessor = sim.getMultibody()->getBase();
     double predecessor_length = 0.0;
     SpatialTransform predecessor_frame; // identity: the world root's body frame is its joint frame
 
@@ -160,8 +160,8 @@ void setJointState(const std::vector<Body*>& bodies, const std::vector<double>& 
 {
     for (size_t i = 0; i < bodies.size(); ++i)
     {
-        bodies[i]->getJoints()[0]->setQ(Vector { q[i] });
-        bodies[i]->getJoints()[0]->setAlpha(Vector { q_dot[i] });
+        bodies[i]->getJoints()[0]->setQ({ q[i] });
+        bodies[i]->getJoints()[0]->setAlpha({ q_dot[i] });
     }
 }
 

@@ -31,7 +31,7 @@ int main() {
     // First link: pinned to the world at the origin, rotating about x.
     Joint::Info joint;
     joint.type = Joint::Type::Ball;
-    joint.predecessor = nullptr; // attached to the world root
+    joint.predecessor = sim.getMultibody()->getBase(); // attached to the world root
     joint.predecessor_to_joint = SpatialTransform();
     joint.successor_to_joint = SpatialTransform();
     joint.q_init = { 1.0, 0.0, 0.0, 0.0 };

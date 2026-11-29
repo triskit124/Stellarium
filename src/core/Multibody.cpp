@@ -33,24 +33,31 @@ Multibody::Multibody(const std::function<Vector3()>& gravity_callback) : _gravit
     // NOTE: can't use std::make_unique here since Body() constructor is protected.
     // Multibody is a friend of Body but std::make_unique is not
     _base_body = std::unique_ptr<Body>(new Body("root", SpatialInertia(0.0, Vector3(), InertiaMatrix())));
+    _connectivity[_base_body.get()] = { };
 }
 
 Body* Multibody::addBody(const std::string& name, const SpatialInertia& spatial_inertia, const Joint::Info& joint_info)
 {    
-    auto result = _bodies.emplace(std::unique_ptr<Body>(new Body(name, spatial_inertia)));
-    addJoint(joint_info);
+    _bodies.emplace_back(std::unique_ptr<Body>(new Body(name, spatial_inertia)));
+    Body* body = _bodies.back().get();
 
-    return (*result.first).get();
+    _connectivity[body] = { };
+    
+    // Leaving joint_info.predecessor or joint_info.successor as nullptr means use the newly-created body.
+    // Note this can only be done for one of the two, as predecessor cannot be the same as successor
+    Joint::Info new_joint_info { joint_info };
+    new_joint_info.predecessor = new_joint_info.predecessor ? new_joint_info.predecessor : body;
+    new_joint_info.successor = new_joint_info.successor ? new_joint_info.successor : body;
+    
+    addJoint(new_joint_info);
+
+    return body;
 }
 
 Joint* Multibody::addJoint(const Joint::Info& joint_info)
 {
     Body* predecessor = joint_info.predecessor;
     Body* successor = joint_info.successor;
-
-    // A null predecessor/successor means attach to the world root
-    predecessor = predecessor ? predecessor : getBase();
-    successor = successor ? successor : getBase();
 
     if (predecessor == successor)
     {
@@ -82,24 +89,24 @@ Joint* Multibody::addJoint(const Joint::Info& joint_info)
     }
 
     // store the joint in the multibody as an owning unique_ptr
-    auto result = _joints.emplace(std::move(new_joint));
+    _joints.emplace_back(std::move(new_joint));
 
     // successor bodies get a non-owning raw pointer for reference
-    successor->_joints.push_back(new_joint.get());
+    successor->_joints.push_back(_joints.back().get());
 
     // record the non-directed connectivity
-    _connectivity[predecessor].insert(successor);
-    _connectivity[successor].insert(predecessor);
+    _connectivity[predecessor][successor] = _joints.back().get();
+    _connectivity[successor][predecessor] = _joints.back().get();
 
     // need to recalculate the multibody spanning tree now that a new joint has been introduced
     calculateSpanningTree();
 
-    return (*result.first).get();
+    return _joints.back().get();
 }
 
 void Multibody::calculateSpanningTree()
 {
-    _spanning_tree = {};
+    _spanning_tree.clear();
     _loop_joints = {};
 
     // spanning tree always starts with base body
@@ -109,49 +116,66 @@ void Multibody::calculateSpanningTree()
     // These loops must be removed from the graph to form the spanning tree.
     // Using the Union-Find Cycle Detection algorithm for undirected graphs.
     // See: https://www.w3schools.com/dsa/dsa_algo_graphs_cycledetection.php
-    std::unordered_map<Body*, std::unordered_set<Body*>> body_sets;
+    // Each body starts as its own set (including the base). union_parent links a body towards
+    // its set's representative; find() follows those links (with path compression).
+    std::unordered_map<Body*, Body*> union_parent;
+    union_parent[getBase()] = getBase();
     for (auto& body : _bodies)
     {
-        body_sets[body.get()] = { body.get() };
+        union_parent[body.get()] = body.get();
     }
+
+    auto find = [&union_parent](Body* body) {
+        Body* root = body;
+        while (union_parent.at(root) != root)
+        {
+            root = union_parent.at(root);
+        }
+        while (union_parent.at(body) != root)
+        {
+            Body* next = union_parent.at(body);
+            union_parent[body] = root;
+            body = next;
+        }
+        return root;
+    };
 
     for (auto& joint : _joints)
     {
         Body* p = joint->getInfo().predecessor;
         Body* s = joint->getInfo().successor;
 
-        if (body_sets[p].contains(s) || body_sets[s].contains(p))
+        Body* p_root = find(p);
+        Body* s_root = find(s);
+
+        if (p_root == s_root)
         {
-            // Union-Find Cycle Detection algo says that 
-            // the current edge is a loop edge if the two body sets contain each other
+            // Both bodies are already in the same set, i.e. already connected through
+            // previously-added joints, so this edge closes a loop.
             _loop_joints.insert(joint.get());
         }
-        else 
+        else
         {
             // This joint is not involved in a loop.
-            // Add it to the spanning tree.
-            _spanning_tree.tree_joints[s] = joint.get();
-            _spanning_tree.connectivity[p].insert(s);
-            _spanning_tree.connectivity[s].insert(p);
+            // Add it to the spanning tree and merge the two sets.
+            // tree_joints is filled in later by orderBodies(), once each body's parent is known.
+            _spanning_tree.connectivity[p][s] = joint.get();
+            _spanning_tree.connectivity[s][p] = joint.get();
+            union_parent[s_root] = p_root;
         }
-
-        // Union-Find Cycle Detection: take the union of the two sets and continue
-        std::unordered_set<Body*> body_set_union = body_sets[p];
-        body_set_union.insert(body_sets[s].begin(), body_sets[s].end());
-        body_sets[p] = body_set_union;
-        body_sets[s] = body_set_union;
     }
 
     // All loops should now have been identified
     assert(_loop_joints.size() == getNumLoops());
-    assert(_spanning_tree.tree_joints.size() == getNumJoints() - getNumLoops());
 
     // Order the bodies in the spanning tree now that the spanning tree connectivity has been constructed
     _spanning_tree.orderBodies(getBase());
 
+    assert(_spanning_tree.tree_joints.size() == getNumJoints() - getNumLoops());
+
     assert(_spanning_tree.ordered_bodies.size() == getNumBodies());
     assert(_spanning_tree.tree_joints.size() == getNumBodies());
-    assert(_spanning_tree.connectivity.size() == getNumBodies());
+    assert(_spanning_tree.connectivity.size() == getNumBodies() + 1); // connectivity includes base body
     assert(_spanning_tree.parents.size() == getNumBodies());
 }
 
@@ -174,8 +198,11 @@ std::pair<size_t, size_t> Multibody::getStateSize() const
     size_t num_alpha = 0;
     for (auto& joint : _joints)
     {
-        num_q += joint->getQ().getSize();
-        num_alpha += joint->getDegreesOfFreedom();
+        if (joint)
+        {
+            num_q += joint->getQ().getSize();
+            num_alpha += joint->getDegreesOfFreedom();
+        }
     }
     return std::make_pair(num_q, num_alpha);
 }
@@ -368,8 +395,12 @@ Vector Multibody::computeForwardDynamics() const
         else
         {
             i_X_p[body] = joint->getInfo().predecessor_to_joint.getInverse() * joint->getJointTransform().getInverse() * joint->getInfo().successor_to_joint;
-            v_J = joint->getJointTransform().getInverse() * -joint->getJointVelocity();
-            c_J = joint->getJointTransform().getInverse() * -joint->getJointVelocityDot();
+
+            // v_J and c_J are in successor body coordinates, so they map to the (child) predecessor body
+            // through the full successor-body -> predecessor-body transform, i_X_p, not just X_J^-1.
+            // c_J picks up no extra term: d/dt(i_X_p) * v_J = -v_J' x (i_X_p * v_J) = v_J' x v_J' = 0.
+            v_J = i_X_p.at(body) * -joint->getJointVelocity();
+            c_J = i_X_p.at(body) * -joint->getJointVelocityDot();
         }
 
         i_X_0[body] = i_X_p.at(body) * i_X_0.at(parent);
@@ -391,7 +422,7 @@ Vector Multibody::computeForwardDynamics() const
     }
 
     // second pass: inward, tip to root -- fold each body's articulated inertia/bias force into its parent's
-    for (size_t i = _spanning_tree.ordered_bodies.size(); i-- > 1; )
+    for (size_t i = getNumBodies(); i-- > 0; )
     {
         Body* body = _spanning_tree.ordered_bodies[i];
         Joint* joint = _spanning_tree.tree_joints.at(body);
@@ -406,9 +437,9 @@ Vector Multibody::computeForwardDynamics() const
         {
             S = joint->getMotionSubspace();
         }
-        else 
+        else
         {
-            S = -joint->getJointTransform().getInverse().getMotionMatrix() * joint->getMotionSubspace();
+            S = -i_X_p.at(body).getMotionMatrix() * joint->getMotionSubspace();
         }
 
         U[body] = I_A.at(body) * S;
@@ -438,7 +469,7 @@ Vector Multibody::computeForwardDynamics() const
     Vector alpha_dot = Vector(num_alpha);
     size_t alpha_dot_idx = 0;
 
-    for (size_t i = 1; i < _spanning_tree.ordered_bodies.size(); ++i)
+    for (size_t i = 0; i < getNumBodies(); ++i)
     {
         Body* body = _spanning_tree.ordered_bodies[i];
         Joint* joint = _spanning_tree.tree_joints.at(body);
@@ -453,9 +484,9 @@ Vector Multibody::computeForwardDynamics() const
         {
             S = joint->getMotionSubspace();
         }
-        else 
+        else
         {
-            S = -joint->getJointTransform().getInverse().getMotionMatrix() * joint->getMotionSubspace();
+            S = -i_X_p.at(body).getMotionMatrix() * joint->getMotionSubspace();
         }
 
         SpatialMotion a_prime = (i_X_p.at(body) * a.at(parent)) + c.at(body);
@@ -501,24 +532,26 @@ void Multibody::updateFrames()
         
         Matrix S;
         SpatialTransform i_X_p;
-        SpatialMotion v_J;
+        SpatialMotion v_J, c_J;
 
         if (forward_polarity)
         {
             S = joint->getMotionSubspace();
             i_X_p = joint->getInfo().successor_to_joint.getInverse() * joint->getJointTransform() * joint->getInfo().predecessor_to_joint;
             v_J = joint->getJointVelocity();
+            c_J = joint->getJointVelocityDot();
         }
         else 
         {
-            S = -joint->getJointTransform().getInverse().getMotionMatrix() * joint->getMotionSubspace();
             i_X_p = joint->getInfo().predecessor_to_joint.getInverse() * joint->getJointTransform().getInverse() * joint->getInfo().successor_to_joint;
-            v_J = joint->getJointTransform().getInverse() * -joint->getJointVelocity();
+            S = -i_X_p.getMotionMatrix() * joint->getMotionSubspace();
+            v_J = i_X_p * -joint->getJointVelocity();
+            c_J = i_X_p * -joint->getJointVelocityDot();
         }
 
         i_X_0[body] = i_X_p * i_X_0.at(parent);
-        v[body] = i_X_p * v.at(parent) + 
-        a[body] = i_X_p * a.at(parent) + SpatialMotion(S * joint->getAlphaDot()) + joint->getJointVelocityDot() + v.at(body).cross(joint->getJointVelocity());
+        v[body] = i_X_p * v.at(parent) + v_J;
+        a[body] = i_X_p * a.at(parent) + SpatialMotion(S * joint->getAlphaDot()) + c_J + v.at(body).cross(v_J);
 
         body->setPoseFromBase(i_X_0.at(body), v.at(body), a.at(body));
     }

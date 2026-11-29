@@ -30,6 +30,7 @@ int main() {
     // const std::string sphere_model_path = (std::filesystem::path(STELL_PROJECT_ROOT) / "assets/sphere.obj").string();
 
     Joint::Info free_joint;
+    free_joint.predecessor = sim.getMultibody()->getBase();
     free_joint.type = Joint::Type::Free;
     free_joint.q_init = { 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
     free_joint.alpha_init = Vector(6);

@@ -38,7 +38,7 @@ class Joint
 
         struct Info {
             Type type = Type::Locked;
-            Body* predecessor = nullptr; // nullptr means "attach to the simulation's fixed base"
+            Body* predecessor = nullptr;
             Body* successor = nullptr; 
             std::vector<Vector3> axes { };   // joint axes, expressed in the joint frame
             SpatialTransform predecessor_to_joint { }; // predecessor body frame -> joint frame, expressed in predecessor frame (the "XT" of Featherstone table 7.1)

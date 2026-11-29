@@ -49,6 +49,8 @@ class StellariumSimulation
                       const Joint::Info& joint_info
         );
 
+        Joint* addJoint(const Joint::Info& joint_info);
+
         /**
          * @brief Adds an integrator to the simulation.
          *

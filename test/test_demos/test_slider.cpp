@@ -31,7 +31,7 @@ int main() {
     // First link: pinned to the world at the origin, rotating about x.
     Joint::Info joint;
     joint.type = Joint::Type::Slider;
-    joint.predecessor = nullptr; // attached to the world root
+    joint.predecessor = sim.getMultibody()->getBase();
     joint.axes = { Vector3(0, 5, 0) };
     joint.predecessor_to_joint = SpatialTransform();
     joint.successor_to_joint = SpatialTransform();

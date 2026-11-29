@@ -13,6 +13,7 @@ test_sources = files(
   'test_sim/test_pendulum.cpp',
   'test_sim/test_simple_rotation.cpp',
   'test_sim/test_simple_translation.cpp',
+  'test_sim/test_spanning_tree.cpp',
 )
 
 # Interactive demos. These are built like tests but NOT registered with meson, because they open a

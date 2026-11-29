@@ -35,6 +35,10 @@ Body* StellariumSimulation::addBody(const std::string& name, const SpatialInerti
     return _multibody->addBody(name, spatial_inertia, joint_info);
 }
 
+Joint* StellariumSimulation::addJoint(const Joint::Info& joint_info) {
+    return _multibody->addJoint(joint_info);
+}
+
 void StellariumSimulation::addIntegrator(const STELL_INTEGRATOR_TYPE& type, const double dt)
 {
     if (type == STELL_INTEGRATOR_TYPE::rk4)

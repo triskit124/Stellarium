@@ -1,3 +1,4 @@
+#pragma once
 
 #include "Body.h"
 #include "Joint.h"
@@ -9,22 +10,33 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
-#include <algorithm>
 
 namespace Stellarium {
 
 struct SpanningTree
 {
+    Body* base_body;
     std::vector<Body*> ordered_bodies = {}; // ordered such that each body comes after its parent in the spanning tree. The list does not include the base body
     std::unordered_map<Body*, Joint*> tree_joints = {}; // maps a body to the joint associated with the body and its parent
-    std::unordered_map<Body*, std::unordered_set<Body*>> connectivity; // maps a body to all bodies it is connected to via a tree joint. Does not include any loop joints
+    std::unordered_map<Body*, std::unordered_map<Body*, Joint*>> connectivity; // maps a body to all bodies it is connected to via a tree joint, and the joint connecting them. Does not include any loop joints
     std::unordered_map<Body*, Body*> parents; // maps a body to its parent body in the spanning tree. Same as the 'parent array' in Featherstone eq. 4.2
+
+    void clear()
+    {
+        this->base_body = nullptr;
+        this->ordered_bodies = {};
+        this->tree_joints = {};
+        this->connectivity = {};
+        this->parents = {};
+    };
 
     void orderBodies(Body* base)
     {
+        this->base_body = base;
         this->ordered_bodies = { };
-        this->ordered_bodies.reserve(this->tree_joints.size());
+        this->ordered_bodies.reserve(this->connectivity.size());
         this->parents = { };
+        this->tree_joints = { };
         _processChildren(base);
     };
 
@@ -33,12 +45,15 @@ struct SpanningTree
 
     void _processChildren(Body* parent_body)
     {
-        for (Body* child : this->connectivity[parent_body])
+        for (auto& [child, joint] : this->connectivity[parent_body])
         {
-            if (std::find(this->ordered_bodies.begin(), this->ordered_bodies.end(), child) == this->ordered_bodies.end())
+            if (child != this->base_body && !this->parents.contains(child))
             {
+                // The parent is only known once the tree is walked from the base, so the
+                // child -> parent-joint mapping is recorded here rather than when the joint is added.
                 this->ordered_bodies.push_back(child);
                 this->parents[child] = parent_body;
+                this->tree_joints[child] = joint;
                 _processChildren(child);
             }
         }
@@ -83,13 +98,12 @@ class Multibody
          */
         void updateFrames();
 
-        /**
-         * @brief The fictitious root body: the fixed, inertial base of the kinematic tree.
-         *
-         * It carries no joint and never appears in the state vector. A body added with a null
-         * Joint::Info::predecessor is attached to this body, i.e. "no predecessor" means "hung off the
-         * world".
-         */
+        /** 
+        * @brief The non-moving base (root) body for the multibody. 
+        * This is the only body in the multibody that doesn't
+        * have a parent joint. The base body does not show up
+        * in state vectors and is not counted towards getNumBodies,
+        */ 
         Body* getBase() { return _base_body.get(); };
         const Body* getBase() const { return _base_body.get(); };
 
@@ -103,7 +117,19 @@ class Multibody
         size_t getNumJoints() const { return _joints.size(); }; // Total number of joints, including both tree joints and loop joints
         size_t getNumLoops() const { return getNumJoints() - getNumBodies(); }; // Featherstone, Rigid Body Dynamics Algorithms, 2008, eq. 4.1
 
-        const SpanningTree getSpanningTree() const { return _spanning_tree; };
+        /**
+        * @brief The spanning tree for the multibody. This is a kinematic tree,
+        * meaning that the graph is connected, undirected, and acyclic. Bodies are
+        * the nodes and Joints are the edged. Any joints
+        * that were removed from the full connectivity graph to form this spanning
+        * tree will be placed in _loop_joints. The bodies are ordered such that each
+        * body appears after its parent in the spanning tree.
+        * See Featherstone, Rigid Body Dynamics Algorithms, 2008, Ch 4.
+        */
+        const SpanningTree& getSpanningTree() const { return _spanning_tree; };
+        
+        const std::unordered_set<Joint*>& getLoopJoints() const { return _loop_joints; };
+        const std::unordered_map<Body*, std::unordered_map<Body*, Joint*>>& getConnectivity() const { return _connectivity; };
 
 
     protected:
@@ -119,12 +145,56 @@ class Multibody
 
         std::function<Vector3()> _gravity_callback;
 
-        std::unique_ptr<Body> _base_body;
-        std::unordered_set<std::unique_ptr<Body>> _bodies; // unordered list of moving bodies (base body is not stored here)
-        std::unordered_set<std::unique_ptr<Joint>> _joints;
-        std::unordered_set<Joint*> _loop_joints;
-        std::unordered_map<Body*, std::unordered_set<Body*>> _connectivity;
+        /* Pointers owned by this class */
 
+        /** 
+        * @brief The non-moving base (root) body for the multibody. 
+        * This is the only body in the multibody that doesn't
+        * have a parent joint. The base body does not show up
+        * in state vectors and is not counted towards getNumBodies,
+        */ 
+        std::unique_ptr<Body> _base_body;
+
+        /** 
+        * @brief List of all moving bodies in the multibody. Base body is not stored here.
+        * Sorted by creation order, NOT by spanning tree order. If you need
+        * to iterate over the spanning tree in the correct order, use 
+        * _spanning_tree.ordered_bodies instead.
+        */ 
+        std::vector<std::unique_ptr<Body>> _bodies;
+
+        /**
+        * @brief List of all joints in the multibody.
+        * Sorted by creation order, NOT by spanning tree order. If you need
+        * to iterate over joints in the spanning tree in the correct order, use 
+        * _spanning_tree.joints instead.
+        */
+        std::vector<std::unique_ptr<Joint>> _joints;
+
+        /* Non-owning pointers, useful for dynamics algorithms */
+
+        /**
+        * @brief Unordered set of all loop joints in the multibody.
+        */
+        std::unordered_set<Joint*> _loop_joints;
+
+        /**
+        * @brief Maps a body to all other bodies it is connected to.
+        * Does not encode the direction of the connection. For parent/child
+        * ordering, see _spanning_tree.parents and for predecessor/successor,
+        * use joint.info.{predecessor, successor} for the relevant joint.
+        */
+        std::unordered_map<Body*, std::unordered_map<Body*, Joint*>> _connectivity;
+
+        /**
+        * @brief The spanning tree for the multibody. This is a kinematic tree,
+        * meaning that the graph is connected, undirected, and acyclic. Bodies are
+        * the nodes and Joints are the edged. Any joints
+        * that were removed from the full connectivity graph to form this spanning
+        * tree will be placed in _loop_joints. The bodies are ordered such that each
+        * body appears after its parent in the spanning tree.
+        * See Featherstone, Rigid Body Dynamics Algorithms, 2008, Ch 4.
+        */
         SpanningTree _spanning_tree;
 };
 
