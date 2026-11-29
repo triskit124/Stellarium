@@ -60,6 +60,10 @@ class SpatialForce : public SpatialVector
         SpatialForce operator-(const SpatialForce& f) const {
             return SpatialForce(this->getAngularPart() - f.getAngularPart(), this->getLinearPart() - f.getLinearPart());
         }
+
+        SpatialForce operator-() const {
+            return (SpatialForce(-getAngularPart(), -getLinearPart()));
+        }
 };
 
 
@@ -91,6 +95,10 @@ class SpatialMotion : public SpatialVector
                 this->getAngularPart().cross(v.getAngularPart()) + this->getLinearPart().cross(v.getLinearPart()),
                 this->getAngularPart().cross(v.getLinearPart())
             );
+        }
+
+        SpatialMotion operator-() const {
+            return (SpatialMotion(-getAngularPart(), -getLinearPart()));
         }
 
         // Scalar product between Spatial motion and force vectors.

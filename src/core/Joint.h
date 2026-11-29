@@ -38,7 +38,8 @@ class Joint
 
         struct Info {
             Type type = Type::Locked;
-            Body* predecessor = nullptr;          // nullptr means "attach to the simulation's fixed base"
+            Body* predecessor = nullptr; // nullptr means "attach to the simulation's fixed base"
+            Body* successor = nullptr; 
             std::vector<Vector3> axes { };   // joint axes, expressed in the joint frame
             SpatialTransform predecessor_to_joint { }; // predecessor body frame -> joint frame, expressed in predecessor frame (the "XT" of Featherstone table 7.1)
             SpatialTransform successor_to_joint { }; // successor body frame -> joint frame, expressed in successor frame
@@ -55,7 +56,7 @@ class Joint
 
         Joint() = delete;
 
-        Joint(size_t num_dofs, size_t q_size, size_t axes_size, Body* successor, const Info& info) : _q(info.q_init), _alpha(info.alpha_init), _alpha_dot(info.alpha_init.getSize(), 0.0), _tau(info.alpha_init.getSize(), 0.0), _successor(successor), _info(info) { 
+        Joint(size_t num_dofs, size_t q_size, size_t axes_size, const Info& info) : _q(info.q_init), _alpha(info.alpha_init), _alpha_dot(info.alpha_init.getSize(), 0.0), _tau(info.alpha_init.getSize(), 0.0), _info(info) { 
             // Verify sizes are correct
             if (info.axes.size() != axes_size) {
                 throw std::invalid_argument("Tried to create joint but info.axes has " + std::to_string(info.axes.size()) + " axes instead of " + std::to_string(axes_size) + ".\n");
@@ -159,7 +160,6 @@ class Joint
 
 
         const Info& getInfo() const { return _info; }
-        Body* getSuccessor() { return _successor; }
 
         /**
         * @brief The configuration coordinates q (nq of them).
@@ -220,7 +220,6 @@ class Joint
 
     private:
 
-        Body* _successor;
         Info _info;
 
 };
@@ -229,7 +228,7 @@ class Joint
 class SingleDofJoint : public Joint
 {
     public:
-        SingleDofJoint(Body* successor, const Info& info) : Joint(1, 1, 1, successor, info) { }
+        SingleDofJoint(const Info& info) : Joint(1, 1, 1, info) { }
 };
 
 
@@ -286,7 +285,7 @@ class FreeJoint : public Joint
 {
     public:
 
-        FreeJoint(Body* successor, const Info& info) : Joint(6, 7, 0, successor, info) { }
+        FreeJoint(const Info& info) : Joint(6, 7, 0, info) { }
 
         virtual Matrix getJointFrameMotionSubspace() const override { return SquareMatrix(6); };
 
@@ -345,7 +344,7 @@ class BallJoint : public Joint
 {
     public:
 
-        BallJoint(Body* successor, const Info& info) : Joint(3, 4, 0, successor, info) { }
+        BallJoint(const Info& info) : Joint(3, 4, 0, info) { }
 
         virtual Matrix getJointFrameMotionSubspace() const override { return SquareMatrix(3).verticalConcatenate(Matrix(3, 3)); };
 

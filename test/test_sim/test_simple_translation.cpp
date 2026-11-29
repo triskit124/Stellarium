@@ -38,8 +38,8 @@ int main() {
     // sim.loadModel(sphere_model_path, body->getBodyFrame());
     // sim.loadModel(axes_model_path, body->getCenterOfMassFrame());
 
-    test.assertEquals("Sim q size should be 7 (1 body, position + quaternion)", sim.getStateSize().first, 7);
-    test.assertEquals("Sim alpha size should be 6 (1 body, angular+linear velocity)", sim.getStateSize().second, 6);
+    test.assertEquals("Sim q size should be 7 (1 body, position + quaternion)", sim.getMultibody()->getStateSize().first, 7);
+    test.assertEquals("Sim alpha size should be 6 (1 body, angular+linear velocity)", sim.getMultibody()->getStateSize().second, 6);
 
     body->addInertialFrameForce(Vector3(1,-1,1));
 

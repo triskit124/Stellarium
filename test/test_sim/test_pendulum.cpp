@@ -32,7 +32,6 @@
 #include "Vector.h"
 #include "Vector3.h"
 
-#include <array>
 #include <cmath>
 #include <sstream>
 #include <string>
@@ -161,8 +160,8 @@ void setJointState(const std::vector<Body*>& bodies, const std::vector<double>& 
 {
     for (size_t i = 0; i < bodies.size(); ++i)
     {
-        bodies[i]->getJoint()->setQ(Vector { q[i] });
-        bodies[i]->getJoint()->setAlpha(Vector { q_dot[i] });
+        bodies[i]->getJoints()[0]->setQ(Vector { q[i] });
+        bodies[i]->getJoints()[0]->setAlpha(Vector { q_dot[i] });
     }
 }
 
@@ -340,7 +339,7 @@ int main() {
             {
                 setJointState(bodies, { theta }, { theta_dot });
                 const double expected = -(LINK_1.mass * GRAVITY * LINK_1.com_offset / inertia_about_pivot) * std::sin(theta);
-                const double actual = sim.getGeneralizedAcceleration()[0];
+                const double actual = sim.getMultibody()->computeForwardDynamics()[0];
                 worst = std::max(worst, std::abs(actual - expected));
                 all_match = all_match && std::abs(actual - expected) <= 1e-12;
             }
@@ -350,9 +349,9 @@ int main() {
         // The rate must not enter a single-pendulum's acceleration: if it does, the velocity-product
         // (Coriolis/centrifugal) term is wrong.
         setJointState(bodies, { 0.9 }, { 0.0 });
-        const double at_rest = sim.getGeneralizedAcceleration()[0];
+        const double at_rest = sim.getMultibody()->computeForwardDynamics()[0];
         setJointState(bodies, { 0.9 }, { 6.0 });
-        const double spinning = sim.getGeneralizedAcceleration()[0];
+        const double spinning = sim.getMultibody()->computeForwardDynamics()[0];
         test.assertEquals("single pendulum acceleration is independent of rate", at_rest, spinning, 1e-12);
 
         // Small-angle period.
@@ -364,7 +363,7 @@ int main() {
         {
             const double before = sim.time();
             sim.run(1e-3);
-            const double angle = bodies[0]->getJoint()->getQ()[0];
+            const double angle = bodies[0]->getJoints()[0]->getQ()[0];
             if (previous > 0.0 && angle <= 0.0 && zero_crossing_time == 0.0)
             {
                 // Linear interpolation onto the crossing.
@@ -406,7 +405,7 @@ int main() {
         for (const auto& [q, q_dot] : states)
         {
             setJointState(bodies, q, q_dot);
-            const Vector actual = sim.getGeneralizedAcceleration();
+            const Vector actual = sim.getMultibody()->computeForwardDynamics();
             const std::vector<double> expected = lagrangianAcceleration(links, q, q_dot);
 
             for (size_t i = 0; i < expected.size(); ++i)
@@ -449,8 +448,8 @@ int main() {
         {
             sim.run(0.05);
 
-            const std::vector<double> q { bodies[0]->getJoint()->getQ()[0], bodies[1]->getJoint()->getQ()[0] };
-            const std::vector<double> v { bodies[0]->getJoint()->getAlpha()[0], bodies[1]->getJoint()->getAlpha()[0] };
+            const std::vector<double> q { bodies[0]->getJoints()[0]->getQ()[0], bodies[1]->getJoints()[0]->getQ()[0] };
+            const std::vector<double> v { bodies[0]->getJoints()[0]->getAlpha()[0], bodies[1]->getJoints()[0]->getAlpha()[0] };
             const double energy = kineticEnergy(links, q, v) + potentialEnergy(links, q);
             worst_drift = std::max(worst_drift, std::abs(energy - initial_energy));
         }
@@ -479,7 +478,7 @@ int main() {
         const double w1 = 1.5;
         const double w2 = -2.0;
         setJointState(bodies, { t1, t2 }, { w1, w2 });
-        sim.updateFrames();
+        sim.getMultibody()->updateFrames();
 
         // Link 1 pivots at the origin; link 2 hangs off the far end of link 1.
         const Vector3 expected_pos_2(0.0, LINK_1.length * std::sin(t1), -LINK_1.length * std::cos(t1));
@@ -560,8 +559,8 @@ int main() {
             setJointState(reference_bodies, q, q_dot);
             setJointState(bodies, q, q_dot);
 
-            const Vector expected = reference_sim.getGeneralizedAcceleration();
-            const Vector actual = sim.getGeneralizedAcceleration();
+            const Vector expected = reference_sim.getMultibody()->computeForwardDynamics();
+            const Vector actual = sim.getMultibody()->computeForwardDynamics();
             const std::vector<double> lagrangian = lagrangianAcceleration(links, q, q_dot);
 
             for (size_t i = 0; i < links.size(); ++i)
@@ -584,8 +583,8 @@ int main() {
         // it by att_C = att_J * E^-1 and p_J = p_C + att_C^-1 * r.
         setJointState(reference_bodies, { 0.6, -0.9 }, { 1.5, -2.0 });
         setJointState(bodies, { 0.6, -0.9 }, { 1.5, -2.0 });
-        reference_sim.updateFrames();
-        sim.updateFrames();
+        reference_sim.getMultibody()->updateFrames();
+        sim.getMultibody()->updateFrames();
 
         bool poses_match = true;
         for (size_t i = 0; i < links.size(); ++i)

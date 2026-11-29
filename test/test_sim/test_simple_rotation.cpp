@@ -41,8 +41,8 @@ int main() {
     // angular rate is simply the integral of the applied torque.
     auto body = sim.addBody("body_1", SpatialInertia(1.0, Vector3(), InertiaMatrix()), free_joint);
 
-    test.assertEquals("Sim q size should be 7 (1 body, position + quaternion)", sim.getStateSize().first, 7);
-    test.assertEquals("Sim alpha size should be 6 (1 body, angular+linear velocity)", sim.getStateSize().second, 6);
+    test.assertEquals("Sim q size should be 7 (1 body, position + quaternion)", sim.getMultibody()->getStateSize().first, 7);
+    test.assertEquals("Sim alpha size should be 6 (1 body, angular+linear velocity)", sim.getMultibody()->getStateSize().second, 6);
 
     // sim.loadModel(sphere_model_path, body->getBodyFrame());
     // sim.loadModel(axes_model_path, body->getCenterOfMassFrame());

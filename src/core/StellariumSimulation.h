@@ -1,12 +1,8 @@
 #pragma once
 
-#include "Body.h"
-#include "Joint.h"
+#include "Multibody.h"
 #include "SpatialInertia.h"
-#include "Vector.h"
 #include "Vector3.h"
-#include "InertiaMatrix.h"
-#include "Quaternion.h"
 #include "Integrators.h"
 
 #ifdef STELL_BUILD_RENDERING
@@ -15,7 +11,6 @@
 #endif
 
 #include <memory>
-#include <vector>
 
 
 namespace Stellarium
@@ -77,35 +72,8 @@ class StellariumSimulation
         void addConstantGravity(const Vector3& g) { _gravity = g; };
         Vector3 getConstantGravity() const { return _gravity; };
 
-        /**
-         * @brief The fictitious root body: the fixed, inertial base of the kinematic tree.
-         *
-         * It carries no joint and never appears in the state vector. A body added with a null
-         * Joint::Info::predecessor is attached to this body, i.e. "no predecessor" means "hung off the
-         * world".
-         */
-        Body* getBase() { return _bodies.front().get(); };
-        const Body* getBase() const { return _bodies.front().get(); };
-
-        /**
-         * @brief Runs forward dynamics at the current state and returns the generalized
-         * acceleration q_ddot, concatenated over every jointed body in tree order.
-         *
-         * This is exactly what the integrator consumes; it is exposed so the dynamics can be
-         * checked against an independent derivation without stepping the simulation.
-         */
-        Vector getGeneralizedAcceleration() const { return _computeForwardDynamics(); };
-
-        std::pair<size_t, size_t> getStateSize() const;
-
-        /**
-         * @brief Forward kinematics: turns the current joint coordinates into world poses on every
-         * Body's Frames, which is what the render layer reads.
-         *
-         * Called automatically at the end of every step; call it directly after setting joint
-         * coordinates by hand if the poses are needed before the next step.
-         */
-        void updateFrames();
+        Multibody* getMultibody() { return _multibody.get(); };
+        Integrator* getIntegrator() { return _integrator.get(); };
 
 #ifdef STELL_BUILD_RENDERING
         /**
@@ -124,10 +92,8 @@ class StellariumSimulation
     protected:
 
     private:
-        /**
-        * @brief The bodies in the simulation.
-        */
-        std::vector<std::unique_ptr<Body>> _bodies {}; /**< vector of bodies in the simulation. */
+
+        std::unique_ptr<Multibody> _multibody = nullptr;
 
         /**
         * @brief The integrator used for advancing the simulation.
@@ -149,14 +115,6 @@ class StellariumSimulation
         * @brief Advances the simulation by one step. The size of the step is determined by the integrator.
         */
         void _step();
-
-        Vector _computeForwardDynamics() const;
-
-        Vector _getState() const;
-        Vector _getStateDot() const;
-        void _setState(const Vector& s);
-        void _setStateDot(const Vector& state_dot);
-
 
 };
 
