@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cassert>
+#include <cmath>
 
 #include "RotationMatrix.h"
 #include "Vector3.h"
@@ -214,7 +215,7 @@ class Quaternion: public Vector4
         * @brief Returns the inverse of the quaternion.
         * @return The inverse of the quaternion.
         */
-        Quaternion getInverse() const { return getConjugate() / pow(getNorm(), 2); };
+        Quaternion getInverse() const { return getConjugate() / std::pow(getNorm(), 2); };
 
         /**
         * @brief Returns the Roll-Pitch-Yaw Euler angle sequence for the rotation encoded by the quaternion.

@@ -33,6 +33,7 @@
 #include "Vector3.h"
 
 #include <cmath>
+#include <numbers>
 #include <sstream>
 #include <string>
 
@@ -355,7 +356,7 @@ int main() {
         test.assertEquals("single pendulum acceleration is independent of rate", at_rest, spinning, 1e-12);
 
         // Small-angle period.
-        const double expected_period = 2.0 * M_PI * std::sqrt(inertia_about_pivot / (LINK_1.mass * GRAVITY * LINK_1.com_offset));
+        const double expected_period = 2.0 * std::numbers::pi * std::sqrt(inertia_about_pivot / (LINK_1.mass * GRAVITY * LINK_1.com_offset));
         setJointState(bodies, { 1e-3 }, { 0.0 });
         double previous = 1e-3;
         double zero_crossing_time = 0.0;

@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <numbers>
 
 using namespace Stellarium;
 
@@ -41,7 +42,7 @@ int main() {
     joint.axes = { Vector3(1, 0, 0) };
     joint.predecessor_to_joint = SpatialTransform();
     joint.successor_to_joint = SpatialTransform(Quaternion(), Vector3(0, 0, LINK_LENGTH));
-    joint.q_init = { 0.99 * M_PI};
+    joint.q_init = { 0.99 * std::numbers::pi};
     joint.alpha_init = { 0.0 };
 
     SpatialInertia inertia = SpatialInertia(LINK_MASS, Vector3(),InertiaMatrix(Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1)));

@@ -1,5 +1,5 @@
 #include <cmath>
-#include <math.h>
+#include <numbers>
 
 #include "Constants.h"
 #include "TestHarness.h"
@@ -75,32 +75,32 @@ int main() {
     */
 
     // rotate frame by +90 degrees about z-axis
-    q1 = Quaternion(Vector3(0, 0, 1), M_PI/2);
+    q1 = Quaternion(Vector3(0, 0, 1), std::numbers::pi/2);
     test.assertTrue("Quaternion to rotation matrix 1", q1.getRotationMatrix() == RotationMatrix(Vector3(0, 1, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1)));
     test.assertTrue("Quaternion frame rotation +90 z", q1 * Vector3(1,0,0) == Vector3(0, -1, 0));
 
     // rotate frame by -90 degrees about z-axis
-    q1 = Quaternion(Vector3(0, 0, 1), -M_PI/2);
+    q1 = Quaternion(Vector3(0, 0, 1), -std::numbers::pi/2);
     test.assertTrue("Quaternion to rotation matrix 2", q1.getRotationMatrix() == RotationMatrix(Vector3(0, -1, 0), Vector3(1, 0, 0), Vector3(0, 0, 1)));
     test.assertTrue("Quaternion frame rotation -90 z", q1 * Vector3(1,0,0) == Vector3(0, 1, 0));
 
     // rotate frame by +90 degrees about y-axis
-    q1 = Quaternion(Vector3(0, 1, 0), M_PI/2);
+    q1 = Quaternion(Vector3(0, 1, 0), std::numbers::pi/2);
     test.assertTrue("Quaternion to rotation matrix 3", q1.getRotationMatrix() == RotationMatrix(Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(1, 0, 0)));
     test.assertTrue("Quaternion frame rotation +90 y", q1 * Vector3(1,0,0) == Vector3(0, 0, 1));
 
     // rotate frame by -90 degrees about y-axis
-    q1 = Quaternion(Vector3(0, 1, 0), -M_PI/2);
+    q1 = Quaternion(Vector3(0, 1, 0), -std::numbers::pi/2);
     test.assertTrue("Quaternion to rotation matrix 4", q1.getRotationMatrix() == RotationMatrix(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0)));
     test.assertTrue("Quaternion frame rotation -90 y", q1 * Vector3(1,0,0) == Vector3(0, 0, -1));
 
     // rotate frame by +90 degrees about x-axis
-    q1 = Quaternion(Vector3(1, 0, 0), M_PI/2);
+    q1 = Quaternion(Vector3(1, 0, 0), std::numbers::pi/2);
     test.assertTrue("Quaternion to rotation matrix 5", q1.getRotationMatrix() == RotationMatrix(Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(0, -1, 0)));
     test.assertTrue("Quaternion frame rotation +90 x", q1 * Vector3(0,1,0) == Vector3(0, 0, -1));
 
     // rotate frame by -90 degrees about x-axis
-    q1 = Quaternion(Vector3(1, 0, 0), -M_PI/2);
+    q1 = Quaternion(Vector3(1, 0, 0), -std::numbers::pi/2);
     test.assertTrue("Quaternion to rotation matrix 6", q1.getRotationMatrix() == RotationMatrix(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)));
     test.assertTrue("Quaternion frame rotation -90 x", q1 * Vector3(0,1,0) == Vector3(0, 0, 1));
 
@@ -132,8 +132,8 @@ int main() {
     test.assertTrue("RPY -> Quat -> RotMat -> RPY 3", std::abs(q1.getRotationMatrix().getRollPitchYaw()[2] - yaw) <= STELL_EPSILON);
 
     // Sequence check by hand: roll +90 about x, then pitch +90 about the new y
-    q1 = Quaternion(M_PI/2, M_PI/2, 0.0);
-    q2 = Quaternion(Vector3(1, 0, 0), M_PI/2) * Quaternion(Vector3(0, 1, 0), M_PI/2);
+    q1 = Quaternion(std::numbers::pi/2, std::numbers::pi/2, 0.0);
+    q2 = Quaternion(Vector3(1, 0, 0), std::numbers::pi/2) * Quaternion(Vector3(0, 1, 0), std::numbers::pi/2);
     test.assertTrue("RPY roll is applied before pitch 1", q1 * Vector3(1, 0, 0) == Vector3(0, 0, 1));
     test.assertTrue("RPY roll is applied before pitch 2", q2 * Vector3(1, 0, 0) == Vector3(0, 0, 1));    
     test.assertTrue("RPY roll is applied before pitch 3", q1 * Vector3(0, 1, 0) == Vector3(1, 0, 0));
@@ -147,12 +147,12 @@ int main() {
     test.assertTrue("RotationMatrix RPY agrees with Quaternion RPY", q1.getRotationMatrix().getRollPitchYaw() == q1.getRollPitchYaw());
 
     // Pure yaw: a frame yawed +90 deg reads world x as body -y, and RPY recovers only the yaw.
-    q1 = Quaternion(0.0, 0.0, M_PI/2);
+    q1 = Quaternion(0.0, 0.0, std::numbers::pi/2);
     test.assertTrue("RPY pure yaw frame rotation", q1 * Vector3(1, 0, 0) == Vector3(0, -1, 0));
-    test.assertTrue("RPY pure yaw round trip", q1.getRollPitchYaw() == Vector3(0, 0, M_PI/2));
+    test.assertTrue("RPY pure yaw round trip", q1.getRollPitchYaw() == Vector3(0, 0, std::numbers::pi/2));
 
     // Gimbal lock (pitch = +/-90 deg): the angles are not unique, but they must still describe the same rotation.
-    for (double gimbal_pitch : { M_PI_2, -M_PI_2 })
+    for (double gimbal_pitch : { (std::numbers::pi / 2), -(std::numbers::pi / 2) })
     {
         q1 = Quaternion(0.4, gimbal_pitch, -0.2);
         Vector3 g = q1.getRollPitchYaw();

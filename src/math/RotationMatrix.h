@@ -3,7 +3,7 @@
 #include "Matrix33.h"
 
 #include <cmath>
-#include <math.h>
+#include <numbers>
 #include <stdexcept>
 
 namespace Stellarium
@@ -75,19 +75,19 @@ class RotationMatrix: public Matrix33
 
             if (std::abs((*this)[2][0] - 1) <= _epsilon)
             {
-                pitch = M_PI_2;
-                roll = atan2((*this)[0][1], (*this)[1][1]);
+                pitch = (std::numbers::pi / 2);
+                roll = std::atan2((*this)[0][1], (*this)[1][1]);
             }
             else if (std::abs((*this)[2][0] + 1) <= _epsilon)
             {
-                pitch = -M_PI_2;
-                roll = atan2(-(*this)[0][1], (*this)[1][1]);
+                pitch = -(std::numbers::pi / 2);
+                roll = std::atan2(-(*this)[0][1], (*this)[1][1]);
             }
             else
             {
-                pitch = asin((*this)[2][0]);
-                roll = atan2(-(*this)[2][1], (*this)[2][2]);
-                yaw = atan2(-(*this)[1][0], (*this)[0][0]);
+                pitch = std::asin((*this)[2][0]);
+                roll = std::atan2(-(*this)[2][1], (*this)[2][2]);
+                yaw = std::atan2(-(*this)[1][0], (*this)[0][0]);
             }
 
             return Vector3(roll, pitch, yaw);
@@ -96,7 +96,7 @@ class RotationMatrix: public Matrix33
         private:
 
             void validate() const {
-                if (abs(getDeterminant() - 1.0) > _epsilon ) {
+                if (std::abs(getDeterminant() - 1.0) > _epsilon ) {
                     throw std::invalid_argument("Rotation matrix must have a determinant of +1. Got: " + std::to_string(getDeterminant()));
                 }
                 if (!isOrthogonal()) {

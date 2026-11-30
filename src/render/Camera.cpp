@@ -1,4 +1,7 @@
 #include "Camera.h"
+
+#include <cmath>
+#include <numbers>
 #include "SpatialTransform.h"
 #include "Matrix44.h"
 #include "Quaternion.h"
@@ -8,12 +11,12 @@
 namespace Stellarium
 {
 
-const Quaternion Camera::WORLD_UP_TO_EYE_BASIS = Quaternion(Vector3(1, 0, 0), M_PI / 2.0);
+const Quaternion Camera::WORLD_UP_TO_EYE_BASIS = Quaternion(Vector3(1, 0, 0), std::numbers::pi / 2.0);
 
 Matrix44 Camera::getProjectionMatrix()
 {
     // see: https://www.songho.ca/opengl/gl_projectionmatrix.html
-    double tangent = tan((_fov * M_PI / 180) / 2.0);
+    double tangent = std::tan((_fov * std::numbers::pi / 180) / 2.0);
     double top =  _near_clip * tangent;
     double right = top * _aspect_ratio;
     Vector4 x { _near_clip / right, 0.0, 0.0, 0.0 };
@@ -59,7 +62,7 @@ void Camera::orbit(double x_offset, double y_offset)
     _pitch += y_offset;
 
     // Clamp pitch just short of vertical so the camera can't flip over the top.
-    constexpr double kMaxPitch = M_PI_2 - 0.01;
+    constexpr double kMaxPitch = (std::numbers::pi / 2) - 0.01;
     if (_pitch > kMaxPitch) _pitch = kMaxPitch;
     if (_pitch < -kMaxPitch) _pitch = -kMaxPitch;
 

@@ -44,15 +44,15 @@ int main() {
     test.assertTrue("cross product identity", v1.cross(v2) == -v2.cross(v1));
     test.assertTrue("cross product zero 1", v1.cross(v1) == Vector3(0, 0, 0));
     test.assertTrue("cross product zero 2", v2.cross(v2) == Vector3(0, 0, 0));
-    test.assertTrue("norm 1", v1.getNorm() == sqrt(14));
-    test.assertTrue("norm 2", v2.getNorm() == sqrt(77));
-    test.assertTrue("norm 3", v3.getNorm() == sqrt(194));
+    test.assertTrue("norm 1", v1.getNorm() == std::sqrt(14.0));
+    test.assertTrue("norm 2", v2.getNorm() == std::sqrt(77.0));
+    test.assertTrue("norm 3", v3.getNorm() == std::sqrt(194.0));
     
     v1.normalize();
     v2.normalize();
-    test.assertTrue("normalize 1", v1 == Vector3(1/sqrt(14), 2/sqrt(14), -3/sqrt(14)));
+    test.assertTrue("normalize 1", v1 == Vector3(1/std::sqrt(14.0), 2/std::sqrt(14.0), -3/std::sqrt(14.0)));
     test.assertTrue("normalize 2", v1.isUnit());
-    test.assertTrue("normalize 3", v2 == Vector3(4/sqrt(77), -5/sqrt(77), 6/sqrt(77)));
+    test.assertTrue("normalize 3", v2 == Vector3(4/std::sqrt(77.0), -5/std::sqrt(77.0), 6/std::sqrt(77.0)));
     test.assertTrue("normalize 4", v2.isUnit());
 
     return test.getNumFails();

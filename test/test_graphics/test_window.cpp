@@ -1,6 +1,5 @@
 #include <cmath>
 #include <iostream>
-#include <math.h>
 
 #include "StellariumSimulation.h"
 #include "TestHarness.h"

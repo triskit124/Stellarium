@@ -5,6 +5,8 @@
 #include "Quaternion.h"
 #include "Frame.h"
 
+#include <numbers>
+
 using namespace Stellarium;
 
 
@@ -22,7 +24,7 @@ int main() {
     // The Frame transformation from Frame_A to Frame_B is:
     //   - rotate frame by -90 degrees about x-axis
     //   - followed by translation of [1, 2, -3] w.r.t Frame_A expressed in Frame_A
-    Quaternion q_a2b = Quaternion(Vector3(1, 0, 0), -M_PI/2);
+    Quaternion q_a2b = Quaternion(Vector3(1, 0, 0), -std::numbers::pi/2);
     Vector3 r_a2b = Vector3(1, 2, -3);
 
     Frame frame_a = Frame("Frame_A");

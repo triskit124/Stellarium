@@ -16,6 +16,7 @@
 #include "Vector3.h"
 
 #include <cmath>
+#include <numbers>
 
 
 using namespace Stellarium;
@@ -60,7 +61,7 @@ int main() {
     // check rotation angle
     // Should be 50 radians about x-axis
     // This should wrap to 50 % 2pi = 6.0177 rad about x-axis OR 2pi - 6.0177 ~= 0.26548 rad about negative x-axis
-    double angle = 2*M_PI - fmod(50.0, 2*M_PI);
+    double angle = 2*std::numbers::pi - std::fmod(50.0, 2*std::numbers::pi);
     AxisAngle aa = AxisAngle(body->getAttitude());
 
     test.assertTrue("Body rotation 1 - axis", aa.getAxis() == Vector3(-1, 0, 0));
@@ -80,7 +81,7 @@ int main() {
     // check rotation angle
     // Should be 100 radians about x-axis
     // This should wrap to 100 % 2pi = 5.7522 rad about x-axis OR 2pi - 5.7522 ~= 0.53096 rad about negative x-axis
-    angle = 2*M_PI - fmod(100.0, 2*M_PI);
+    angle = 2*std::numbers::pi - std::fmod(100.0, 2*std::numbers::pi);
     aa = AxisAngle(body->getAttitude());
     Vector3 axis = aa.getAxis();
 
