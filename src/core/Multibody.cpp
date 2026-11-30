@@ -340,11 +340,8 @@ Vector Multibody::computeForwardDynamics() const
 {
     // Forward dynamics via the Articulated Body Algorithm
     // See: Featherstone, Rigid Body Dynamics Algorithms, 2008, table 7.1
-    //
-    // _bodies[0] is the fixed base (no joint, zero velocity). All other bodies are assumed to
-    // appear after their parent in _bodies (i.e. parents are always processed before their
-    // children)
-    
+    // Algorithm assumes that bodies have been sorted properly into a spanning tree, see calculateSpanningTree().
+
     // TODO: this implementation of the Articulated Body Algorithm does not currently support loops
     if (getNumLoops() > 0)
     {
