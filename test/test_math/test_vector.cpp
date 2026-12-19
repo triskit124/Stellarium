@@ -2,6 +2,7 @@
 #include "TestHarness.h"
 #include "Vector.h"
 #include <cstddef>
+#include <stdexcept>
 
 
 using namespace Stellarium;
@@ -14,15 +15,24 @@ int main() {
     Vector vec1 { 1.0, 2.0, 3.0 };
     Vector vec2 { 1.0, 2.0 };
 
-    bool result_copy_assign_with_bad_dimensions = false;
+    test.assertRaises<std::invalid_argument>("Copy assign with bad dimensions", [&vec1, &vec2](){ vec1 = vec2; });
 
-    try {
-        vec1 = vec2;
-    } catch (const std::invalid_argument&) {
-        result_copy_assign_with_bad_dimensions = true;
-    }
+    // ...but a default-constructed ("unsized") vector adopts the size of whatever is assigned to
+    // it. This is what lets fixed-size Vector members be filled in after construction, e.g.
+    // Joint::Info::q_init.
+    Vector unsized;
+    test.assertEquals("Default-constructed vector is empty", unsized.getSize(), 0);
 
-    test.assertTrue("Copy assign with bad dimensions", result_copy_assign_with_bad_dimensions);
-    
+    unsized = Vector { 4.0, 5.0 };
+    test.assertEquals("Unsized vector adopts assigned size", unsized.getSize(), 2);
+    test.assertTrue("Unsized vector adopts assigned values", unsized == Vector({ 4.0, 5.0 }));
+
+    // Once it has a size, it is fixed again.
+    test.assertRaises<std::invalid_argument>("Adopted size is then fixed", [&unsized, &vec1](){ unsized = vec1; });
+
+    // Same-size assignment still works.
+    unsized = Vector { 6.0, 7.0 };
+    test.assertTrue("Same-size assignment still works", unsized == Vector({ 6.0, 7.0 }));
+
     return test.getNumFails();
 }

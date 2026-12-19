@@ -1,12 +1,15 @@
 #pragma once
 
-#include <array>
 #include <string>
+#include <vector>
 
 #include "Frame.h"
+#include "SpatialInertia.h"
+#include "SpatialTransform.h"
+#include "SpatialVector.h"
 #include "Vector3.h"
-#include "InertiaMatrix.h"
 #include "Quaternion.h"
+#include "Joint.h"
 
 namespace Stellarium
 {
@@ -14,20 +17,126 @@ namespace Stellarium
 /**
  * @brief A class representing a rigid body.
  */
-class Body : public Frame
+class Body
 {
 
     public:
 
-        /**< The size of the state vector for a body. */
-        constexpr static unsigned int STATE_SIZE { 13 };
 
         /*
-        ===================================
-             Constructors/Desctructors
-        ===================================
+        ==============
+            Methods
+        ==============
         */
 
+        const std::string getName() const { return _name; };
+
+        /*
+        ==========================================================================================
+            External forces
+        ==========================================================================================
+            Forces and torques accumulate until clearForces() is called -- they are NOT reset by a
+            physics step, so a constant force only has to be applied once.
+
+            A "force" is taken to act along a line through the BODY FRAME ORIGIN, and a "torque" is
+            a pure couple. The body-frame and inertial-frame accumulators are kept apart because
+            only the latter has to be rotated into body coordinates each step, which cannot be done
+            at the time the force is applied.
+        */
+
+        /**
+        * @brief Adds a force acting at the body frame origin, expressed in the body frame.
+        */
+        void addBodyFrameForce(const Vector3& force) { _body_frame_force.setLinearPart(_body_frame_force.getLinearPart() + force); };
+
+        /**
+        * @brief Adds a pure torque, expressed in the body frame.
+        */
+        void addBodyFrameTorque(const Vector3& torque) { _body_frame_force.setAngularPart(_body_frame_force.getAngularPart() + torque); };
+
+        /**
+        * @brief Adds a force acting at the body frame origin, expressed in the inertial frame.
+        */
+        void addInertialFrameForce(const Vector3& force) { _inertial_frame_force.setLinearPart(_inertial_frame_force.getLinearPart() + force); };
+
+        /**
+        * @brief Adds a pure torque, expressed in the inertial frame.
+        */
+        void addInertialFrameTorque(const Vector3& torque) { _inertial_frame_force.setAngularPart(_inertial_frame_force.getAngularPart() + torque); };
+
+        /**
+        * @brief Clears all forces and torques acting on the body.
+        */
+        void clearForces() { _body_frame_force = SpatialForce(); _inertial_frame_force = SpatialForce(); };
+
+        /**
+        * @brief The accumulated external force/torque expressed in the BODY frame.
+        */
+        SpatialForce getBodyFrameExternalForce() const { return _body_frame_force; };
+
+        /**
+        * @brief The accumulated external force/torque expressed in the INERTIAL frame.
+        */
+        SpatialForce getInertialFrameExternalForce() const { return _inertial_frame_force; };
+
+        /*
+        ==========================================================================================
+            Pose (written by the simulation's forward-kinematics pass, read by the render layer)
+        ==========================================================================================
+        */
+
+        Vector3 getPosition() const { return _body_frame.getPose().getTranslation(); };
+        Vector3 getVelocity() const { return _body_frame.getVelocity().getLinearPart(); };
+        Quaternion getAttitude() const { return _body_frame.getPose().getRotation(); };
+        Vector3 getAngularVelocity() const { return _body_frame.getVelocity().getAngularPart(); };
+        Vector3 getAcceleration() const { return _body_frame.getAcceleration().getLinearPart(); };
+        Vector3 getAngularAcceleration() const { return _body_frame.getAcceleration().getAngularPart(); };
+
+        /**
+        * @brief Writes this body's pose from its spatial transform and velocity relative to the
+        * inertial base, converting into the conventions documented on Frame.
+        *
+        * @param base_to_body The transform mapping base-frame quantities into this body's frame
+        *                     (Featherstone's i_X_0).
+        * @param velocity     This body's spatial velocity, expressed in body coordinates.
+        */
+        void setPoseFromBase(const SpatialTransform& base_to_body, const SpatialMotion& velocity, const SpatialMotion& acceleration) {
+            const Quaternion attitude = base_to_body.getRotation();
+            const Quaternion body_to_base = attitude.getInverse();
+            const Vector3 position = base_to_body.getTranslation();
+
+            // Frame stores linear velocity in inertial components and angular velocity in frame
+            // components; the spatial velocity is entirely in body components.
+            _body_frame.setPose(base_to_body);
+            _body_frame.setVelocity(SpatialMotion(velocity.getAngularPart(), body_to_base * velocity.getLinearPart()));
+            _body_frame.setAcceleration(SpatialMotion(acceleration.getAngularPart(), body_to_base * acceleration.getLinearPart()));
+
+            // The center of mass rides along, offset by c in body coordinates. Its velocity picks
+            // up the omega x c term since it is a different body-fixed point.
+            const SpatialTransform body_to_cm = SpatialTransform(Quaternion(), _spatial_inertia.getCenterOfMass());
+            _center_of_mass_frame.setPose(body_to_cm * base_to_body);
+            _center_of_mass_frame.setVelocity(body_to_cm * velocity);
+            _center_of_mass_frame.setAcceleration(body_to_cm * acceleration);
+        }
+
+        Frame& getBodyFrame() { return _body_frame; };
+        const Frame& getBodyFrame() const { return _body_frame; };
+
+        Frame& getCenterOfMassFrame() { return _center_of_mass_frame; };
+        const Frame& getCenterOfMassFrame() const { return _center_of_mass_frame; };
+
+        std::vector<Joint*> getJoints() { return _joints; };
+
+        SpatialInertia getSpatialInertia() const { return _spatial_inertia; };
+
+    
+    protected:
+
+        /* 
+        Constructors for Body are protected to prevent raw Body classes from being instantiated
+        by users. Bodies should only be created by calling Multibody::addBody().
+        */
+        friend class Multibody;
 
         /**
         * @brief Constructs a Body object with the given name, mass, center of mass, and inertia.
@@ -36,129 +145,27 @@ class Body : public Frame
         * @param cm The position of center of mass of the body.
         * @param inertia The inertia matrix of the body.
         */
-        Body(const std::string& name, double mass, const Vector3& cm, const InertiaMatrix& inertia) : Frame(name) {
-            this->setMass(mass);
-            this->setCm(cm);
-            this->setInertia(inertia);
+        Body(const std::string& name, const SpatialInertia& spatial_inertia)
+        : _name(name), 
+        _spatial_inertia(spatial_inertia), 
+        _body_frame(name), 
+        _center_of_mass_frame(name + "_center_of_mass", SpatialTransform(Quaternion(), spatial_inertia.getCenterOfMass())) 
+        {
         };
-
-        /*
-        ==============
-            Methods
-        ==============
-        */
-
-        /**
-        * @brief Gets the mass of the body.
-        * @return The mass of the body.
-        */
-        double getMass() const { return _mass; };
-
-        /**
-        * @brief Sets the mass of the body.
-        * @param mass The new mass of the body.
-        */
-        void setMass(double mass) {
-            if (mass < 0.0) {
-                throw std::invalid_argument("Mass must be a non-negative value");
-            }
-            _mass = mass;
-        };
-
-        /**
-        * @brief Gets the center of mass of the body.
-        * @return The center of mass of the body.
-        */
-        Vector3 getCm() const { return _cm; };
-
-        /**
-        * @brief Sets the center of mass of the body.
-        * @param cm The new center of mass of the body.
-        */
-        void setCm(const Vector3& cm) { _cm = cm; };
-
-        /**
-        * @brief Gets the inertia matrix of the body.
-        * @return The inertia matrix of the body.
-        */
-        InertiaMatrix getInertia() const { return _inertia; };
-
-        /**
-        * @brief Sets the inertia matrix of the body.
-        * @param inertia The new inertia matrix of the body.
-        */
-        void setInertia(const InertiaMatrix& inertia) { _inertia = inertia; };
-
-        /**
-        * @brief Adds a force to the body.
-        * @param force The force to be added, expressed in the body frame.
-        */
-        void addBodyFrameForce(const Vector3& force) { _force += force; };
-
-        /**
-        * @brief Adds a torque to the body.
-        * @param torque The torque to be added, expressed in the body frame.
-        */
-        void addBodyFrameTorque(const Vector3& torque) { _torque += torque; };
-
-        /**
-        * @brief Adds a force to the body.
-        * @param force The force to be added, expressed in the inertial frame.
-        */
-        void addInertialFrameForce(const Vector3& force) { _force += _att * force; };
-
-        /**
-        * @brief Adds a torque to the body.
-        * @param torque The torque to be added, expressed in the inertial frame.
-        */
-        void addInertialFrameTorque(const Vector3& torque) { _torque += _att * torque; };
-
-        /**
-        * @brief Clears all forces and torques acting on the body.
-        */
-        void clearForces() { _force = {0.0, 0.0, 0.0}; _torque = {0.0, 0.0, 0.0}; };
-
-        /**
-        * @brief Gets the state of the body.
-        * @return The state of the body as an array of doubles.
-        */
-        std::array<double*, Body::STATE_SIZE> getState();
-
-        /**
-        * @brief Gets the derivative of the state of the body via rigid-body equations of motion.
-        * @return The derivative of the state of the body as an array of doubles.
-        */
-        std::array<double, Body::STATE_SIZE> getStateDot();
-
-    protected:
 
     private:
 
-        /**
-        * @brief The mass of the body
-        */
-        double _mass { 1.0 };
+        const std::string _name;
 
-        /**
-        * @brief The location of the center of mass of the body w.r.t the body frame, expressed in the body frame.
-        */
-        Vector3 _cm {0.0, 0.0, 0.0};
+        SpatialInertia _spatial_inertia;
+        SpatialForce _body_frame_force { };
+        SpatialForce _inertial_frame_force { };
 
-        /**
-        * @brief The inertia tensor for the body expressed in the body frame.
-        */
-        InertiaMatrix _inertia = {{1.0, 0.0, 0.0} ,{0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
+        Frame _body_frame;
+        Frame _center_of_mass_frame;
 
+        std::vector<Joint*> _joints = {};
 
-        /**
-        * @brief The total external force acting on the body, expressed in the BODY frame.
-        */
-        Vector3 _force {0.0, 0.0, 0.0};
-
-        /**
-        * @brief The total external torque acting on the body, expressed in the BODY frame.
-        */
-        Vector3 _torque {0.0, 0.0, 0.0};
 
 };
 

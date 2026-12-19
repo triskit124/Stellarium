@@ -6,6 +6,7 @@
 #include "Quaternion.h"
 
 #include <cmath>
+#include <numbers>
 #include <filesystem>
 
 using namespace Stellarium;
@@ -28,7 +29,7 @@ int main() {
         Vector3(0, 0, 0),
         Vector3(),
         Quaternion(),
-        Vector3(0, 0, M_PI)
+        Vector3(0, 0, std::numbers::pi)
     );
 
     test.assertTrue("Body created", body != nullptr);

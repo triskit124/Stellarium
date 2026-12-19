@@ -1,22 +1,25 @@
 #include "StellariumSimulation.h"
 #include "Body.h"
 #include "Integrators.h"
+#include "Joint.h"
+#include "SpatialInertia.h"
+#include "Vector.h"
 #include "Vector3.h"
 
 #include <mutex>
 #include <string>
 #include <thread>
-#include <iostream>
 #include <memory>
 #include <cassert>
-#include <vector>
 #include <chrono>
-
-// #include "yaml-cpp/yaml.h"
 
 
 namespace Stellarium
 {
+
+StellariumSimulation::StellariumSimulation() {
+    _multibody = std::make_unique<Multibody>([this](){ return this->getConstantGravity(); });
+}
 
 void StellariumSimulation::addGraphics()
 {
@@ -27,42 +30,31 @@ void StellariumSimulation::addGraphics()
 #endif
 }
 
-void StellariumSimulation::loadScenario(const std::string& filename)
-
+Body* StellariumSimulation::addBody(const std::string& name, const SpatialInertia& spatial_inertia, const Joint::Info& joint_info)
 {
-    // YAML::Node config = YAML::LoadFile(filename);
-
-    std::cout << "Loaded scenario file:  " << filename << std::endl;
+    return _multibody->addBody(name, spatial_inertia, joint_info);
 }
 
-Body* StellariumSimulation::addBody(const std::string& name, double mass, Vector3 cm, InertiaMatrix inertia, Vector3 pos, Vector3 vel, Quaternion att, Vector3 ang_vel)
-{
-    std::unique_ptr<Stellarium::Body> new_body = std::make_unique<Stellarium::Body>(name, mass, cm, inertia);
-
-    new_body->setPosition(pos);
-    new_body->setVelocity(vel);
-    new_body->setAttitude(att);
-    new_body->setAngularVelocity(ang_vel);
-
-    _bodies.emplace_back(std::move(new_body));
-
-    // std::cout << "Added body " << name << " to the simulation\n";
-
-    return _bodies.back().get();
+Joint* StellariumSimulation::addJoint(const Joint::Info& joint_info) {
+    return _multibody->addJoint(joint_info);
 }
 
 void StellariumSimulation::addIntegrator(const STELL_INTEGRATOR_TYPE& type, const double dt)
 {
     if (type == STELL_INTEGRATOR_TYPE::rk4)
     {
-        _integrator = std::make_unique<RK4>(dt);
+        _integrator = std::make_unique<RK4>(
+            [this]() { return _multibody->_getState(); }, 
+            [this]() { return _multibody->_getStateDot(); }, 
+            [this](const Vector& v) { return _multibody->_setState(v); },
+            [this](const Vector& v) { return _multibody->_setStateDot(v); }, 
+            dt
+        );
     }
     else
     {
         throw std::invalid_argument("invalid integrator type");
     }
-
-    // std::cout << "Added integrator of type " << type << " to the simulation\n";
 }
 
 void StellariumSimulation::_step()
@@ -72,25 +64,27 @@ void StellariumSimulation::_step()
         throw std::invalid_argument("Cannot step: no integrator has been set");
     }
 
-    std::vector<Body*> bodies;
-    for (auto& body : _bodies)
-    {
-        bodies.push_back(body.get());
-    }
-    _integrator->integrate(bodies, _t);
-
+    _integrator->integrate(_t);
+    _multibody->updateFrames();
 }
+
+
 
 void StellariumSimulation::run(double t)
 {
 
     const double t_f = time() + t;
 
+    // Make sure the render thread sees correct poses before the first physics step lands.
+    _multibody->updateFrames();
+
     double time_counter = 0.0;
     int step_counter = 0;
 
     if (_graphics)
     {
+        _graphics->startRendering();
+
         std::thread physics_thread([&]()
         {
             // Cap the physics thread's real-time rate so it can't win every mutex
@@ -98,7 +92,9 @@ void StellariumSimulation::run(double t)
             const auto target_period = std::chrono::duration<double>(_integrator->getDeltaT());
             auto next_tick = std::chrono::steady_clock::now();
 
-            while (time() < t_f && _graphics->shouldRender())
+            // Run the physics thread with graphics.
+            // time is propagated in floating point so after many steps it can land a hair below t_f and trigger one spurious extra step.
+            while (t_f - time() > 0.5 * _integrator->getDeltaT() && _graphics->shouldRender())
             {
                 auto tic = std::chrono::steady_clock::now();
 
@@ -130,7 +126,8 @@ void StellariumSimulation::run(double t)
     }
     else 
     {
-        while (time() < t_f)
+        // Run without graphics
+        while (t_f - time() > 0.5 * _integrator->getDeltaT())
         {
             _step();
         }
@@ -150,7 +147,9 @@ Model* StellariumSimulation::loadModel(const std::string& path, Frame& frame)
 
 StellariumSimulation::~StellariumSimulation()
 {
-    _bodies.clear();
+#ifdef STELL_BUILD_RENDERING
+    _graphics.reset();
+#endif
 }
 
 } // end namespace Stellarium

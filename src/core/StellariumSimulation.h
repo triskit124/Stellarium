@@ -1,9 +1,8 @@
 #pragma once
 
-#include "Body.h"
+#include "Multibody.h"
+#include "SpatialInertia.h"
 #include "Vector3.h"
-#include "InertiaMatrix.h"
-#include "Quaternion.h"
 #include "Integrators.h"
 
 #ifdef STELL_BUILD_RENDERING
@@ -12,7 +11,6 @@
 #endif
 
 #include <memory>
-#include <vector>
 
 
 namespace Stellarium
@@ -27,7 +25,7 @@ class StellariumSimulation
         /**
          * @brief Constructs a StellariumSimulation object.
          */
-        StellariumSimulation() = default;
+        StellariumSimulation();
 
         /**
          * @brief Destroys the StellariumSimulation object.
@@ -40,33 +38,18 @@ class StellariumSimulation
         void addGraphics();
 
         /**
-         * @brief Loads a scenario from a file.
-         *
-         * @param filename The name of the file to load the scenario from.
-         */
-        void loadScenario(const std::string& filename);
-
-        /**
          * @brief Adds a body to the simulation.
          *
          * @param name The name of the body.
-         * @param mass The mass of the body.
-         * @param cm The center of mass of the body.
-         * @param inertia The inertia matrix of the body.
-         * @param pos The position of the body.
-         * @param vel The velocity of the body.
-         * @param att The attitude of the body.
-         * @param ang_vel The angular velocity of the body.
+         * @param spatial_inertia The spatial inertia (mass, center of mass, inertia tensor) of the body.
+         * @param joint_info The joint connecting this body to its predecessor.
          */
         Body* addBody(const std::string& name,
-                      double mass = 1.0,
-                      Vector3 cm = Vector3(0,0,0),
-                      InertiaMatrix inertia = InertiaMatrix(Vector3(1,0,0), Vector3(0,1,0), Vector3(0,0,1)),
-                      Vector3 pos = Vector3(0,0,0),
-                      Vector3 vel = Vector3(0,0,0),
-                      Quaternion att = Quaternion(1,0,0,0),
-                      Vector3 ang_vel = Vector3(0,0,0)
+                      const SpatialInertia& spatial_inertia,
+                      const Joint::Info& joint_info
         );
+
+        Joint* addJoint(const Joint::Info& joint_info);
 
         /**
          * @brief Adds an integrator to the simulation.
@@ -88,6 +71,12 @@ class StellariumSimulation
          */
         void run(double t);
 
+        void addConstantGravity(const Vector3& g) { _gravity = g; };
+        Vector3 getConstantGravity() const { return _gravity; };
+
+        Multibody* getMultibody() { return _multibody.get(); };
+        Integrator* getIntegrator() { return _integrator.get(); };
+
 #ifdef STELL_BUILD_RENDERING
         /**
          * @brief Loads a 3D model from a file and associates it with a frame so its transform is
@@ -105,10 +94,8 @@ class StellariumSimulation
     protected:
 
     private:
-        /**
-        * @brief The bodies in the simulation.
-        */
-        std::vector<std::unique_ptr<Body>> _bodies {}; /**< vector of bodies in the simulation. */
+
+        std::unique_ptr<Multibody> _multibody = nullptr;
 
         /**
         * @brief The integrator used for advancing the simulation.
@@ -119,6 +106,8 @@ class StellariumSimulation
         * @brief The simulation time.
         */
         double _t = 0.0;
+
+        Vector3 _gravity { };
 
 #ifdef STELL_BUILD_RENDERING
         std::unique_ptr<GraphicsEngine> _graphics { };

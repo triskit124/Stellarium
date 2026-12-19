@@ -1,6 +1,5 @@
 #include "GraphicsEngine.h"
 #include "Camera.h"
-#include "HomTransform.h"
 #include "Mesh.h"
 #include "Model.h"
 #include "Shader.h"
@@ -139,8 +138,6 @@ Model* GraphicsEngine::loadModel(const std::string& path, Frame& frame)
 
 void GraphicsEngine::run()
 {
-    _should_render.store(true);
-
     double time_counter = 0.0;
     int step_counter = 0;
 
@@ -181,7 +178,7 @@ void GraphicsEngine::run()
             {
                 if (Frame* frame = _models[i]->getFrame())
                 {
-                    transforms[i] = frame->getPose().toMatrix();
+                    transforms[i] = frame->getPose().getInverse().getHomogeneousMatrix();
                 }
             }
         }
@@ -208,6 +205,7 @@ void GraphicsEngine::run()
         glfwSwapBuffers(_window);
         glfwPollEvents();
 
+        // TODO: is there something hardware-side that is capping graphics FPS at 60?
         auto toc = std::chrono::steady_clock::now();
         double seconds = std::chrono::duration<double>(toc - tic).count();
         time_counter += seconds;
@@ -425,8 +423,8 @@ void GraphicsEngine::drawGrid() const
     _grid_shader->use();
     _grid_shader->setMat4("projection", _camera->getProjectionMatrix());
     _grid_shader->setMat4("view", _camera->getViewMatrix());
-    _grid_shader->setMat4("model", _grid_frame.getPose().toMatrix());
-    _grid_shader->setVec3("cameraPos", _camera->getPosition());
+    _grid_shader->setMat4("model", _grid_frame.getPose().getInverse().getHomogeneousMatrix());
+    _grid_shader->setVec3("cameraPos", _camera->getPose().getTranslation());
     _grid_shader->setFloat("cellSize", 1.0f);
     _grid_shader->setInt("cellsPerMajor", 10);
     _grid_shader->setVec3("minorColor", Vector3(0.45, 0.45, 0.45));
