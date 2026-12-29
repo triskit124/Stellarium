@@ -69,13 +69,13 @@ class Frame
         * The linear portion (v) is expressed in the inertial frame.
         * @param vel The new velocity of the frame.
         */
-        void setVelocity(const SpatialMotion& velocity) { _velocity = velocity; };
+        void setSpatialVelocity(const SpatialMotion& velocity) { _velocity = velocity; };
 
         /**
         * @brief Sets the acceleration of the frame w.r.t. inertial
         * @param vel The new velocity of the frame.
         */
-        void setAcceleration(const SpatialMotion& acceleration) { _acceleration = acceleration; };
+        void setSpatialAcceleration(const SpatialMotion& acceleration) { _acceleration = acceleration; };
 
         /**
         * @brief Get the Spatial Transform (q, r) of this frame with respect to the inertial frame.
@@ -91,13 +91,13 @@ class Frame
         * The linear portion (v) is expressed in the inertial frame.
         * @return The velocity of the frame.
         */
-        SpatialMotion getVelocity() const { return _velocity; };
+        SpatialMotion getSpatialVelocity() const { return _velocity; };
 
         /**
         * @brief Gets the spatial acceleration of the frame w.r.t. inertial
         * @return The velocity of the frame.
         */
-        SpatialMotion getAcceleration() const { return _acceleration; };
+        SpatialMotion getSpatialAcceleration() const { return _acceleration; };
 
         /**
         * @brief Returns the spatial transform target_X_this, mapping quantities expressed in this frame into the

@@ -1,6 +1,5 @@
 #include "Multibody.h"
 #include "Body.h"
-#include "InertiaMatrix.h"
 #include "Joint.h"
 #include "Matrix.h"
 #include "SpatialInertia.h"
@@ -11,7 +10,7 @@
 #include "Vector3.h"
 
 #include <cstddef>
-#include <map>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <memory>
@@ -26,30 +25,25 @@ namespace Stellarium
 {
 
 Multibody::Multibody(const std::function<Vector3()>& gravity_callback) : _gravity_callback(gravity_callback) {
-    // Add a ficticious root body. This will serve as the inertial root for the simulation. It has
-    // no joint (Joint::Info::predecessor defaults to nullptr, which Body::attachToPredecessor reads as
-    // "fixed base"), so it never appears in the state vector or in the dynamics passes.
-
-    // NOTE: can't use std::make_unique here since Body() constructor is protected.
-    // Multibody is a friend of Body but std::make_unique is not
-    _base_body = std::unique_ptr<Body>(new Body("root", SpatialInertia(0.0, Vector3(), InertiaMatrix())));
+    // Create the ficticious root body. This will serve as the inertial root for the simulation. 
+    // It has no joint so don't use addBody() to create it. 
+    // The root body never appears in the state vector or in the dynamics passes.
+    _base_body = std::unique_ptr<Body>(new Body("root", SpatialInertia()));
     _connectivity[_base_body.get()] = { };
 }
 
-Body* Multibody::addBody(const std::string& name, const SpatialInertia& spatial_inertia, const Joint::Info& joint_info)
+Body* Multibody::addBody(const std::string& name, const SpatialInertia& spatial_inertia, Joint::Info joint_info)
 {    
-    _bodies.emplace_back(std::unique_ptr<Body>(new Body(name, spatial_inertia)));
-    Body* body = _bodies.back().get();
-
+    auto res = _bodies.emplace(std::unique_ptr<Body>(new Body(name, spatial_inertia)));
+    Body* body = res.first->get();
     _connectivity[body] = { };
     
     // Leaving joint_info.predecessor or joint_info.successor as nullptr means use the newly-created body.
     // Note this can only be done for one of the two, as predecessor cannot be the same as successor
-    Joint::Info new_joint_info { joint_info };
-    new_joint_info.predecessor = new_joint_info.predecessor ? new_joint_info.predecessor : body;
-    new_joint_info.successor = new_joint_info.successor ? new_joint_info.successor : body;
+    joint_info.predecessor = joint_info.predecessor ? joint_info.predecessor : body;
+    joint_info.successor = joint_info.successor ? joint_info.successor : body;
     
-    addJoint(new_joint_info);
+    addJoint(joint_info);
 
     return body;
 }
@@ -89,28 +83,38 @@ Joint* Multibody::addJoint(const Joint::Info& joint_info)
     }
 
     // store the joint in the multibody as an owning unique_ptr
-    _joints.emplace_back(std::move(new_joint));
-
-    // successor bodies get a non-owning raw pointer for reference
-    successor->_joints.push_back(_joints.back().get());
+    auto res = _joints.emplace(std::move(new_joint));
+    Joint* joint = res.first->get();
 
     // record the non-directed connectivity
-    _connectivity[predecessor][successor] = _joints.back().get();
-    _connectivity[successor][predecessor] = _joints.back().get();
+    _connectivity[predecessor][successor] = joint;
+    _connectivity[successor][predecessor] = joint;
+
+    // successor bodies get a non-owning raw pointer for reference
+    successor->_joints.push_back(joint);
 
     // need to recalculate the multibody spanning tree now that a new joint has been introduced
-    calculateSpanningTree();
+    _calculateSpanningTree();
 
-    return _joints.back().get();
+    return joint;
 }
 
-void Multibody::calculateSpanningTree()
+void Multibody::_calculateSpanningTree()
 {
-    _spanning_tree.clear();
-    _loop_joints = {};
+    _ordered_bodies.clear();
+    _ordered_bodies.reserve(getNumBodies());
 
-    // spanning tree always starts with base body
-    _spanning_tree.connectivity[getBase()] = {};
+    _ordered_joints.clear();
+    _ordered_joints.reserve(getNumJoints());
+
+    _loop_joints.clear();
+    _loop_joints.reserve(getNumLoops());
+
+    _tree_joints.clear();
+    _tree_joints.reserve(getNumJoints() - getNumLoops());
+
+    _parents.clear();
+    _parents.reserve(getNumBodies());
 
     // Find all loops in the connectivity graph.
     // These loops must be removed from the graph to form the spanning tree.
@@ -118,14 +122,14 @@ void Multibody::calculateSpanningTree()
     // See: https://www.w3schools.com/dsa/dsa_algo_graphs_cycledetection.php
     // Each body starts as its own set (including the base). union_parent links a body towards
     // its set's representative; find() follows those links (with path compression).
-    std::unordered_map<Body*, Body*> union_parent;
+    std::unordered_map<Body*, Body*> union_parent(getNumBodies());
     union_parent[getBase()] = getBase();
     for (auto& body : _bodies)
     {
         union_parent[body.get()] = body.get();
     }
 
-    auto find = [&union_parent](Body* body) {
+    std::function<Body*(Body*)> find = [&union_parent](Body* body) {
         Body* root = body;
         while (union_parent.at(root) != root)
         {
@@ -156,27 +160,47 @@ void Multibody::calculateSpanningTree()
         }
         else
         {
-            // This joint is not involved in a loop.
-            // Add it to the spanning tree and merge the two sets.
-            // tree_joints is filled in later by orderBodies(), once each body's parent is known.
-            _spanning_tree.connectivity[p][s] = joint.get();
-            _spanning_tree.connectivity[s][p] = joint.get();
+            // This joint is not involved in a loop. Merge the two sets.
             union_parent[s_root] = p_root;
         }
     }
 
     // All loops should now have been identified
     assert(_loop_joints.size() == getNumLoops());
+    
+    // Order the spanning tree now that all loops have been identified
+    std::unordered_set<Body*> processed_bodies(getNumBodies());
+
+    std::function<void(Body*)> orderSpanningTree = [&](Body* parent)
+    {
+        processed_bodies.insert(parent);
+
+        for (auto& [child, joint] : this->_connectivity[parent])
+        {
+            if (!_loop_joints.contains(joint) && !processed_bodies.contains(child))
+            {
+                _ordered_bodies.push_back(child);
+                _parents.push_back(parent);
+                _tree_joints.push_back(joint);
+                orderSpanningTree(child);
+            }
+        }
+    };
 
     // Order the bodies in the spanning tree now that the spanning tree connectivity has been constructed
-    _spanning_tree.orderBodies(getBase());
+    orderSpanningTree(getBase());
 
-    assert(_spanning_tree.tree_joints.size() == getNumJoints() - getNumLoops());
+    assert(_ordered_bodies.size() == getNumBodies());
+    assert(_tree_joints.size() == getNumJoints() - getNumLoops());
+    assert(_parents.size() == getNumBodies());
 
-    assert(_spanning_tree.ordered_bodies.size() == getNumBodies());
-    assert(_spanning_tree.tree_joints.size() == getNumBodies());
-    assert(_spanning_tree.connectivity.size() == getNumBodies() + 1); // connectivity includes base body
-    assert(_spanning_tree.parents.size() == getNumBodies());
+    // Order the joints. First by spanning tree joints in sorted order, then loop joints in arbitrary order
+    _ordered_joints = _tree_joints;
+    for (Joint* joint : _loop_joints)
+    {
+        _ordered_joints.push_back(joint);
+    }
+    assert(_ordered_joints.size() == getNumJoints());
 }
 
 /*
@@ -196,7 +220,7 @@ std::pair<size_t, size_t> Multibody::getStateSize() const
 {
     size_t num_q = 0;
     size_t num_alpha = 0;
-    for (auto& joint : _joints)
+    for (auto& joint : _ordered_joints)
     {
         if (joint)
         {
@@ -215,7 +239,7 @@ Vector Multibody::_getState() const
     size_t q_idx = 0;
     size_t alpha_idx = num_q;
 
-    for (auto& joint : _joints)
+    for (auto& joint : _ordered_joints)
     {
         if (joint)
         {
@@ -245,7 +269,7 @@ Vector Multibody::_getStateDot() const
     size_t q_dot_idx = 0;
     size_t alpha_dot_idx = num_q;
 
-    for (auto& joint : _joints)
+    for (auto& joint : _ordered_joints)
     {
         if (joint)
         {
@@ -280,7 +304,7 @@ void Multibody::_setState(const Vector& s)
     size_t q_idx = 0;
     size_t alpha_idx = num_q;
 
-    for (auto& joint : _joints)
+    for (auto& joint : _ordered_joints)
     {
         if (!joint)
         {
@@ -316,7 +340,7 @@ void Multibody::_setStateDot(const Vector& state_dot)
         throw std::invalid_argument("Cannot set alpha_dot: expected a vector of size " + std::to_string(num_q + num_alpha) + " but got " + std::to_string(state_dot.getSize()));
     }
 
-    for (auto& joint : _joints)
+    for (auto& joint : _ordered_joints)
     {
         if (!joint)
         {
@@ -348,16 +372,18 @@ Vector Multibody::computeForwardDynamics() const
         throw std::runtime_error("Cannot compute forward dynamics, the multibody has " + std::to_string(getNumLoops()) + " loops.");
     }
 
-    std::unordered_map<const Body*, SpatialMotion> v { }; // spatial velocity of each body, size [6 x 1]
-    std::unordered_map<const Body*, SpatialTransform> i_X_p { }; // transform from body i's parent to body i
-    std::unordered_map<const Body*, SpatialTransform> i_X_0 { }; // transform from root body to body i
-    std::unordered_map<const Body*, SpatialMotion> c { }; // velocity-product accelerations for each body, size [6 x 1]
-    std::unordered_map<const Body*, Matrix> I_A { };   // articulated-body inertia, size [6 x 6] Note: ABIs have 21 independent parameters, not 10, so we shouldn't represent them with the SpatialInertia class
-    std::unordered_map<const Body*, SpatialForce> p_A { };   // articulated-body bias force, size [6 x 1]
-    std::unordered_map<const Body*, Matrix> U { };     // subexpression given in Featherstone eq. 7.43, size [6 x dof]
-    std::unordered_map<const Body*, Matrix> D_inv { }; // subexpression given in Featherstone eq. 7.44, size [dof x dof]
-    std::unordered_map<const Body*, Vector> u { };     // subexpression given in Featherstone eq. 7.45, size [dof x 1]
-    std::unordered_map<const Body*, SpatialMotion> a { }; // spatial acceleraion of each body, size [6 x 1]
+    size_t num_bodies = getNumBodies();
+
+    std::unordered_map<const Body*, SpatialMotion> v(num_bodies); // spatial velocity of each body, size [6 x 1]
+    std::unordered_map<const Body*, SpatialTransform> i_X_p(num_bodies); // transform from body i's parent to body i
+    std::unordered_map<const Body*, SpatialTransform> i_X_0(num_bodies); // transform from root body to body i
+    std::unordered_map<const Body*, SpatialMotion> c(num_bodies); // velocity-product accelerations for each body, size [6 x 1]
+    std::unordered_map<const Body*, Matrix> I_A(num_bodies);   // articulated-body inertia, size [6 x 6] Note: ABIs have 21 independent parameters, not 10, so we shouldn't represent them with the SpatialInertia class
+    std::unordered_map<const Body*, SpatialForce> p_A(num_bodies);   // articulated-body bias force, size [6 x 1]
+    std::unordered_map<const Body*, Matrix> U(num_bodies);     // subexpression given in Featherstone eq. 7.43, size [6 x dof]
+    std::unordered_map<const Body*, Matrix> D_inv(num_bodies); // subexpression given in Featherstone eq. 7.44, size [dof x dof]
+    std::unordered_map<const Body*, Vector> u(num_bodies);     // subexpression given in Featherstone eq. 7.45, size [dof x 1]
+    std::unordered_map<const Body*, SpatialMotion> a(num_bodies); // spatial acceleraion of each body, size [6 x 1]
 
     const Body* base = getBase();
     v[base] = SpatialMotion();
@@ -367,13 +393,13 @@ Vector Multibody::computeForwardDynamics() const
     // calculates velocity-product accelerations (c) and bias forces (p)
     for (size_t i = 0; i < getNumBodies(); ++i)
     {
-        Body* body = _spanning_tree.ordered_bodies.at(i);
-        Joint* joint = _spanning_tree.tree_joints.at(body);
+        Body* body = _ordered_bodies.at(i);
+        Joint* joint = _tree_joints.at(i);
         if (!joint)
         {
             throw std::runtime_error("Body '" + body->getName() + "' has no joint. Only the root body may be jointless.");
         }
-        const Body* parent = _spanning_tree.parents.at(body);
+        const Body* parent = _parents.at(i);
         const Body* predecessor = joint->getInfo().predecessor;
 
         SpatialMotion v_J, c_J;
@@ -421,10 +447,10 @@ Vector Multibody::computeForwardDynamics() const
     // second pass: inward, tip to root -- fold each body's articulated inertia/bias force into its parent's
     for (size_t i = getNumBodies(); i-- > 0; )
     {
-        Body* body = _spanning_tree.ordered_bodies[i];
-        Joint* joint = _spanning_tree.tree_joints.at(body);
+        Body* body = _ordered_bodies.at(i);
+        Joint* joint = _tree_joints.at(i);
 
-        const Body* parent = _spanning_tree.parents.at(body);
+        const Body* parent = _parents.at(i);
         const Body* predecessor = joint->getInfo().predecessor;
 
         Matrix S;
@@ -468,10 +494,10 @@ Vector Multibody::computeForwardDynamics() const
 
     for (size_t i = 0; i < getNumBodies(); ++i)
     {
-        Body* body = _spanning_tree.ordered_bodies[i];
-        Joint* joint = _spanning_tree.tree_joints.at(body);
+        Body* body = _ordered_bodies.at(i);
+        Joint* joint = _tree_joints.at(i);
 
-        const Body* parent = _spanning_tree.parents.at(body);
+        const Body* parent = _parents.at(i);
         const Body* predecessor = joint->getInfo().predecessor;
         bool forward_polarity = (parent == predecessor);
 
@@ -505,9 +531,11 @@ void Multibody::updateFrames()
 {
     // Forward kinematics. Recomputes the same i_X_0 / v chain as the first pass of the ABA, but
     // writes the result out to each Body's Frames in the conventions the render layer reads.
-    std::map<const Body*, SpatialTransform> i_X_0 { };
-    std::map<const Body*, SpatialMotion> v { };
-    std::map<const Body*, SpatialMotion> a { };
+    size_t num_bodies = getNumBodies();
+
+    std::unordered_map<const Body*, SpatialTransform> i_X_0(num_bodies);
+    std::unordered_map<const Body*, SpatialMotion> v(num_bodies);
+    std::unordered_map<const Body*, SpatialMotion> a(num_bodies);
 
     const Body* base = getBase();
     i_X_0[base] = SpatialTransform();
@@ -516,14 +544,14 @@ void Multibody::updateFrames()
 
     for (size_t i = 0; i < getNumBodies(); ++i)
     {
-        Body* body = _spanning_tree.ordered_bodies.at(i);
-        Joint* joint = _spanning_tree.tree_joints.at(body);
+        Body* body = _ordered_bodies.at(i);
+        Joint* joint = _tree_joints.at(i);
         if (!joint)
         {
             throw std::runtime_error("Body '" + body->getName() + "' has no joint. Only the root body may be jointless.");
         }
         
-        const Body* parent = _spanning_tree.parents.at(body);
+        const Body* parent = _parents.at(i);
         const Body* predecessor = joint->getInfo().predecessor;
         bool forward_polarity = (parent == predecessor);
         

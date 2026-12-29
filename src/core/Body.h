@@ -86,11 +86,11 @@ class Body
         */
 
         Vector3 getPosition() const { return _body_frame.getPose().getTranslation(); };
-        Vector3 getVelocity() const { return _body_frame.getVelocity().getLinearPart(); };
+        Vector3 getVelocity() const { return _body_frame.getSpatialVelocity().getLinearPart(); };
         Quaternion getAttitude() const { return _body_frame.getPose().getRotation(); };
-        Vector3 getAngularVelocity() const { return _body_frame.getVelocity().getAngularPart(); };
-        Vector3 getAcceleration() const { return _body_frame.getAcceleration().getLinearPart(); };
-        Vector3 getAngularAcceleration() const { return _body_frame.getAcceleration().getAngularPart(); };
+        Vector3 getAngularVelocity() const { return _body_frame.getSpatialVelocity().getAngularPart(); };
+        Vector3 getAcceleration() const { return _body_frame.getSpatialAcceleration().getLinearPart(); };
+        Vector3 getAngularAcceleration() const { return _body_frame.getSpatialAcceleration().getAngularPart(); };
 
         /**
         * @brief Writes this body's pose from its spatial transform and velocity relative to the
@@ -108,15 +108,15 @@ class Body
             // Frame stores linear velocity in inertial components and angular velocity in frame
             // components; the spatial velocity is entirely in body components.
             _body_frame.setPose(base_to_body);
-            _body_frame.setVelocity(SpatialMotion(velocity.getAngularPart(), body_to_base * velocity.getLinearPart()));
-            _body_frame.setAcceleration(SpatialMotion(acceleration.getAngularPart(), body_to_base * acceleration.getLinearPart()));
+            _body_frame.setSpatialVelocity(SpatialMotion(velocity.getAngularPart(), body_to_base * velocity.getLinearPart()));
+            _body_frame.setSpatialAcceleration(SpatialMotion(acceleration.getAngularPart(), body_to_base * acceleration.getLinearPart()));
 
             // The center of mass rides along, offset by c in body coordinates. Its velocity picks
             // up the omega x c term since it is a different body-fixed point.
             const SpatialTransform body_to_cm = SpatialTransform(Quaternion(), _spatial_inertia.getCenterOfMass());
             _center_of_mass_frame.setPose(body_to_cm * base_to_body);
-            _center_of_mass_frame.setVelocity(body_to_cm * velocity);
-            _center_of_mass_frame.setAcceleration(body_to_cm * acceleration);
+            _center_of_mass_frame.setSpatialVelocity(body_to_cm * velocity);
+            _center_of_mass_frame.setSpatialAcceleration(body_to_cm * acceleration);
         }
 
         Frame& getBodyFrame() { return _body_frame; };
@@ -155,15 +155,34 @@ class Body
 
     private:
 
+        /**
+        * @brief The name of the body.
+        */
         const std::string _name;
 
+        /**
+        * @brief The spatial inertia of the body.
+        */
         SpatialInertia _spatial_inertia;
+        
         SpatialForce _body_frame_force { };
         SpatialForce _inertial_frame_force { };
 
+        /**
+        * @brief The body frame
+        */
         Frame _body_frame;
+
+        /**
+        * @brief The center of mass frame.
+        Has the same orientation as the body frame but
+        is located at the body's center of mass.
+        */
         Frame _center_of_mass_frame;
 
+        /**
+        * @brief All joints connecting this body to predecessor bodies.
+        */
         std::vector<Joint*> _joints = {};
 
 
